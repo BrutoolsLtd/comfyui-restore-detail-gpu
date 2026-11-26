@@ -97,7 +97,9 @@ print((a - b).abs().max().item(), (a - b).abs().mean().item())
 
 - Frames are processed one at a time; peak VRAM is ~1–2 GB per 4K frame
   regardless of batch length.
-- If `detail` is a single image, its blurred version is computed once and reused.
+- If `detail` is a single image, its blurred version is computed once and reused
+  for every base frame; if larger, extra images are ignored. Equal-sized batches
+  are paired by index.
 - Box filters use separable pooling for small radii and a float64 summed-area
   table for large ones, so cost does not explode with `blur_size`.
 - Reflect-padding index vectors are cached per (size, radius, device).
@@ -110,6 +112,7 @@ print((a - b).abs().max().item(), (a - b).abs().mean().item())
   not HDR-safe as-is. If you work with linear HDR, place it after tone mapping.
 - `detail` must already match `images` in resolution; there is no internal resize.
 - Padding radius must not exceed the image dimensions.
+- When match_original_approx is enabled and blur_size >= 50, both image dimensions must be at least 10 pixels. The legacy 10% downscale can produce a zero-sized dimension for smaller images.
 
 ## Troubleshooting
 

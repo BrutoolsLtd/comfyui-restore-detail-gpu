@@ -130,6 +130,34 @@ def _blur_like_pack(x, d, blur_type, approx):
         return F.interpolate(small, size=(H, W), mode='bilinear', align_corners=False)
     return _gauss(x, d) if blur_type == "blur" else _guided(x, d, 0.01)
 
+def _validate_restore_inputs(images, detail, blur_type):
+    if images.ndim != 4 or detail.ndim != 4:
+        raise ValueError(
+            "Restore Details (GPU) expects images and detail in BHWC format."
+        )
+
+    if images.shape[1:3] != detail.shape[1:3]:
+        raise ValueError(
+            "images and detail must have the same height and width; "
+            f"got {tuple(images.shape[1:3])} and {tuple(detail.shape[1:3])}."
+        )
+
+    if images.shape[3] != detail.shape[3]:
+        raise ValueError(
+            "images and detail must have the same number of channels; "
+            f"got {images.shape[3]} and {detail.shape[3]}."
+        )
+
+    channels = images.shape[3]
+    if channels == 0:
+        raise ValueError("images and detail must have at least one channel.")
+
+    if blur_type == "guidedFilter" and channels not in (1, 3):
+        raise ValueError(
+            "guidedFilter supports 1 or 3 channels; "
+            f"received {channels}."
+        )
+
 # ---------------- nodo ----------------
 class RestoreDetailGPU:
     """GPU port of Image-Filters' Restore Detail. Same math, same widget values."""
@@ -158,9 +186,10 @@ class RestoreDetailGPU:
                                "RGB, 3 channels."}),
                 "detail": ("IMAGE", {
                     "tooltip": "Reference image that donates the fine detail. Usually the "
-                               "original, sharper frame. Must match the base resolution. If a "
-                               "single image is given for a batch, it is reused for every frame "
-                               "and its blurred version is computed only once."}),
+                               "original, sharper frame. Must match the base resolution. If detail"
+                               "has fewer images than images input, its first image is reused for every"
+                               "base frame and blurred once. If has more, extra images are ignored."
+                               "Equal-sized batches are paired by index."}),
                 "mode": (["add", "multiply"], {
                     "tooltip": "How detail is re-applied.\n"
                                "add: (ref - blur(ref)) + blur(base). Linear high-pass transfer; "
@@ -211,6 +240,7 @@ class RestoreDetailGPU:
 
     def restore(self, images, detail, mode, blur_type, blur_size, factor,
                 match_original_approx=True):
+        _validate_restore_inputs(images, detail, blur_type)
         device = comfy.model_management.get_torch_device()
         out_dev = comfy.model_management.intermediate_device()
         B, d = images.shape[0], blur_size * 2 + 1
